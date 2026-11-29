@@ -34,31 +34,85 @@ def 取(编号: str) -> dict:
         conn.close()
 
 
+def 归档列表(锁定编号: str | None = None) -> list[dict]:
+    """再证影只读归档，单列读取，绝不与证明单并查。"""
+    return 锁定服.再证影列表(锁定编号)
+
+
+def _归档拦件(lock: dict, 根: str, 见证: str, 核验人: str, 拦因: str) -> None:
+    影子 = {
+        "编号": "AR-" + uuid.uuid4().hex[:8].upper(),
+        "锁定编号": lock["编号"],
+        "默克尔根": 根,
+        "见证摘要": 见证,
+        "核验人": 核验人 or "值班",
+        "拦因": 拦因,
+        "归档于": 此刻(),
+    }
+    锁定服.留再证影(影子)
+
+
 def 核验(payload: dict, 核验人: str) -> dict:
     锁定编号 = str(payload.get("锁定编号", "")).strip()
     lock = 锁定服.取(锁定编号)
-    if lock["状态"] not in ("待证", "驳回"):
-        raise ValueError(f"只有待证锁定可核验证明，当前是 {lock['状态']}")
-    # 静默：驳回也可再证
     根 = 校.检查哈希(str(payload.get("默克尔根", "")), "默克尔根")
     见证 = 校.检查见证(str(payload.get("见证摘要", "")))
     通过 = bool(payload.get("通过", True))
     备注 = str(payload.get("备注", "")).strip()
+    操作人 = 核验人 or "值班"
+
+    # 态闸：只有待证可核验。驳回是终驳，再证（含粉饰通过）一律拦并入影子归档。
+    if lock["状态"] != "待证" or not lock.get("可证", True):
+        拦因 = f"锁定当前为 {lock['状态']}，终驳不可再证"
+        _归档拦件(lock, 根, 见证, 操作人, 拦因)
+        raise ValueError(拦因)
+
     编号 = "PF-" + uuid.uuid4().hex[:8].upper()
     状态 = "通过" if 通过 else "驳回"
-    锁定新状态 = "已证" if 通过 else "驳回"
     conn = 连接()
     try:
-        exist = conn.execute(
-            "SELECT 编号 FROM 证明单 WHERE 锁定编号=? AND 状态='通过'", (锁定编号,)
+        # IMMEDIATE 取写锁，把「复查态→查重→插单→改锁定态」收成串行临界区
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute(
+            "SELECT 状态, 可证 FROM 锁定收据 WHERE 编号=?", (锁定编号,)
         ).fetchone()
-        if exist and 通过:
-            raise ValueError("该锁定已有通过证明，勿重复核验")
+        if cur is None or cur["状态"] != "待证" or cur["可证"] != 1:
+            conn.rollback()
+            拦因 = f"锁定态已变为 {cur['状态'] if cur else '不存在'}，本次核验拦回"
+            _归档拦件(lock, 根, 见证, 操作人, 拦因)
+            raise ValueError(拦因)
+        if 通过:
+            dup = conn.execute(
+                "SELECT 1 FROM 证明单 WHERE 锁定编号=? AND 状态='通过' LIMIT 1",
+                (锁定编号,),
+            ).fetchone()
+            if dup:
+                conn.rollback()
+                拦因 = "该锁定已有通过证明，勿重复核验"
+                _归档拦件(lock, 根, 见证, 操作人, 拦因)
+                raise ValueError(拦因)
         conn.execute(
             "INSERT INTO 证明单(编号, 锁定编号, 默克尔根, 见证摘要, 核验人, 状态, 核验于, 备注) VALUES (?,?,?,?,?,?,?,?)",
-            (编号, 锁定编号, 根, 见证, 核验人 or "值班", 状态, 此刻(), 备注),
+            (编号, 锁定编号, 根, 见证, 操作人, 状态, 此刻(), 备注),
         )
-        conn.execute("UPDATE 锁定收据 SET 状态=? WHERE 编号=?", (锁定新状态, 锁定编号))
+        if 通过:
+            # 条件更新：只有仍待证且可证的行才能翻成已证，并发互盖无效
+            changed = conn.execute(
+                "UPDATE 锁定收据 SET 状态='已证' WHERE 编号=? AND 状态='待证' AND 可证=1",
+                (锁定编号,),
+            ).rowcount
+            if changed != 1:
+                conn.rollback()
+                拦因 = "锁定态已被他处改变，本次通过核验作废"
+                _归档拦件(lock, 根, 见证, 操作人, 拦因)
+                raise ValueError(拦因)
+        else:
+            # 终驳联动：终驳字段与再证闸同拍落库，可证归 0，页灯转红
+            conn.execute(
+                "UPDATE 锁定收据 SET 状态='驳回', 可证=0, 终驳于=?, 终驳因=? "
+                "WHERE 编号=? AND 状态='待证' AND 可证=1",
+                (此刻(), (备注 or "证明核验驳回"), 锁定编号),
+            )
         conn.commit()
     finally:
         conn.close()

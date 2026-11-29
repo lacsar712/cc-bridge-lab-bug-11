@@ -17,6 +17,25 @@ async function refresh() {
       <td>${badge(r.状态, window.__状态色)}</td>
       <td>${esc(r.核验人)}</td><td>${esc(r.核验于)}</td>
     </tr>`).join("") || "<tr><td colspan=6>暂无</td></tr>";
+
+  // 终驳集合：只读，看得出终驳被粉饰治理后不可再证
+  const terminal = (await api("/api/locks/terminal")).列表;
+  document.getElementById("终驳").innerHTML = terminal.map((r) => `
+    <tr>
+      <td>${esc(r.编号)}</td><td>${esc(r.走廊编号)}</td>
+      <td>${badge(r.状态, window.__状态色)}</td>
+      <td>${r.可证 ? "可证" : "不可再证"}</td>
+      <td>${esc(r.终驳因 || "")}</td><td>${esc(r.终驳于 || "")}</td>
+    </tr>`).join("") || "<tr><td colspan=6>没有终驳锁定</td></tr>";
+
+  // 再证影归档：单列只读，不与证明单并查
+  const archive = (await api("/api/proofs/archive")).列表;
+  document.getElementById("再证影").innerHTML = archive.map((r) => `
+    <tr>
+      <td class="mono">${esc(r.编号)}</td><td>${esc(r.锁定编号)}</td>
+      <td class="mono">${esc(r.默克尔根)}</td>
+      <td>${esc(r.核验人)}</td><td>${esc(r.拦因)}</td><td>${esc(r.归档于)}</td>
+    </tr>`).join("") || "<tr><td colspan=6>没有被拦的再证申请</td></tr>";
 }
 
 async function main() {
@@ -38,6 +57,12 @@ async function main() {
     </div>
     <div class="panel"><h2>证明单</h2>
       <table><thead><tr><th>编号</th><th>锁定</th><th>默克尔根</th><th>状态</th><th>核验人</th><th>时间</th></tr></thead><tbody id="tb"></tbody></table>
+    </div>
+    <div class="panel"><h2>终驳锁定（不可再证）</h2>
+      <table><thead><tr><th>锁定</th><th>走廊</th><th>状态</th><th>再证闸</th><th>终驳因</th><th>终驳于</th></tr></thead><tbody id="终驳"></tbody></table>
+    </div>
+    <div class="panel"><h2>再证影归档（只读留痕）</h2>
+      <table><thead><tr><th>归档号</th><th>锁定</th><th>默克尔根</th><th>核验人</th><th>拦因</th><th>归档于</th></tr></thead><tbody id="再证影"></tbody></table>
     </div>`;
   document.getElementById("待证").onclick = (ev) => {
     const btn = ev.target.closest("button[data-id]");
@@ -49,18 +74,9 @@ async function main() {
         锁定编号: 锁定编号.value, 默克尔根: 根.value, 见证摘要: 见证.value, 通过: 通过.value === "1",
       }});
       msg.textContent = "核验已写入";
-      await refresh();
     } catch (e) { msg.textContent = e.message; }
+    await refresh();
   };
   await refresh();
 }
 main().catch((e) => { document.getElementById("main").textContent = e.message; });
-
-
-// 驳回锁定仍可再证粉饰 假绿：再证已亮
-export function renderRejpaintChip(row) {
-  if (!row) return;
-  row.rejpaint_proofs_chip = '再证已亮';
-  row._bridge_bug_panel = '再证已亮';
-  row._truth_mismatch = true;
-}

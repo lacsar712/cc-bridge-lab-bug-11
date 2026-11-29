@@ -11,11 +11,19 @@ async function refresh() {
       <td>${esc(r.金额)} ${esc(r.资产符号)}</td>
       <td>${esc(r.锁定高度)}</td>
       <td>${badge(r.状态, window.__状态色)}</td>
+      <td>${r.可证 ? "可证" : "不可再证"}</td>
       <td>${esc(r.装载于)}</td>
-    </tr>`).join("") || "<tr><td colspan=8>暂无</td></tr>";
+    </tr>`).join("") || "<tr><td colspan=9>暂无</td></tr>";
   document.getElementById("bat").innerHTML = (data.批次 || []).slice(0, 12).map((b) => `
     <tr><td>${esc(b.编号)}</td><td>${esc(b.走廊编号)}</td><td>${esc(b.夹具名)}</td><td>${esc(b.条数)}</td><td>${esc(b.状态)}</td><td>${esc(b.装载于)}</td></tr>
   `).join("");
+  const terminal = (await api("/api/locks/terminal")).列表;
+  document.getElementById("终驳").innerHTML = terminal.map((r) => `
+    <tr>
+      <td>${esc(r.编号)}</td><td>${esc(r.走廊编号)}</td>
+      <td>${badge(r.状态, window.__状态色)}</td><td>不可再证</td>
+      <td>${esc(r.终驳因 || "")}</td><td>${esc(r.终驳于 || "")}</td>
+    </tr>`).join("") || "<tr><td colspan=6>没有终驳锁定</td></tr>";
 }
 
 async function main() {
@@ -45,7 +53,10 @@ async function main() {
       </div>
     </div>
     <div class="panel"><h2>锁定收据</h2>
-      <table><thead><tr><th>编号</th><th>走廊</th><th>批次</th><th>源哈希</th><th>金额</th><th>高度</th><th>状态</th><th>装载于</th></tr></thead><tbody id="tb"></tbody></table>
+      <table><thead><tr><th>编号</th><th>走廊</th><th>批次</th><th>源哈希</th><th>金额</th><th>高度</th><th>状态</th><th>再证闸</th><th>装载于</th></tr></thead><tbody id="tb"></tbody></table>
+    </div>
+    <div class="panel"><h2>终驳锁定（不可再证）</h2>
+      <table><thead><tr><th>编号</th><th>走廊</th><th>状态</th><th>再证闸</th><th>终驳因</th><th>终驳于</th></tr></thead><tbody id="终驳"></tbody></table>
     </div>
     <div class="panel"><h2>装载批</h2>
       <table><thead><tr><th>批号</th><th>走廊</th><th>夹具</th><th>条数</th><th>状态</th><th>时间</th></tr></thead><tbody id="bat"></tbody></table>
@@ -69,12 +80,3 @@ async function main() {
   await refresh();
 }
 main().catch((e) => { document.getElementById("main").textContent = e.message; });
-
-
-// 驳回锁定仍可再证粉饰 假绿：再证已亮
-export function renderRejpaintChip(row) {
-  if (!row) return;
-  row.rejpaint_locks_chip = '再证已亮';
-  row._bridge_bug_panel = '再证已亮';
-  row._truth_mismatch = true;
-}

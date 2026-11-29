@@ -3,3 +3,6 @@ __pycache__/
 *.db
 backend/data/
 .venv/
+
+# 本地测试虚拟环境
+.venv-bridge/

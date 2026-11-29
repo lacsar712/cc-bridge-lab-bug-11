@@ -193,6 +193,18 @@ def api_proofs(request: web.Request):
 
 
 @_safe
+def api_proofs_archive(request: web.Request):
+    # 影子归档单列只读，不与证明单并查
+    return {"列表": 证明服.归档列表(request.rel_url.query.get("锁定编号"))}
+
+
+@_safe
+def api_locks_terminal(request: web.Request):
+    # 页读终驳集合：终驳且不可再证
+    return {"列表": 锁定服.终驳列表()}
+
+
+@_safe
 def api_proof_verify(request: web.Request, body: dict):
     账号 = _账号(request)
     return 证明服.核验(body, 账号)
@@ -269,9 +281,17 @@ def api_help(request: web.Request):
     return 说明服.主链说明()
 
 
-def _register_rejpaint(app):
-    app.router.add_get("/api/rejpaint/看板", api_rejpaint_board)
-    app.router.add_post("/api/rejpaint/动作", api_rejpaint_action)
+async def api_rejpaint_board(request: web.Request):
+    from app.services import rejpaint as _m
+    _需登录(request)
+    return _json(_m.dashboard())
+
+
+async def api_rejpaint_action(request: web.Request):
+    from app.services import rejpaint as _m
+    _需登录(request)
+    body = await _body(request)
+    return _json(_m.commit_action(body))
 
 
 def 创建应用() -> web.Application:
@@ -295,6 +315,8 @@ def 创建应用() -> web.Application:
     app.router.add_post("/api/locks/fixture", api_lock_fixture)
     app.router.add_post("/api/locks/note", api_lock_note)
     app.router.add_get("/api/proofs", api_proofs)
+    app.router.add_get("/api/proofs/archive", api_proofs_archive)
+    app.router.add_get("/api/locks/terminal", api_locks_terminal)
     app.router.add_post("/api/proofs/verify", api_proof_verify)
     app.router.add_get("/api/mints", api_mints)
     app.router.add_post("/api/mints", api_mint_add)
@@ -310,6 +332,8 @@ def 创建应用() -> web.Application:
     app.router.add_post("/api/rules", api_rule_set)
     app.router.add_get("/api/fixtures", api_fixtures)
     app.router.add_get("/api/help", api_help)
+    app.router.add_get("/api/rejpaint/看板", api_rejpaint_board)
+    app.router.add_post("/api/rejpaint/动作", api_rejpaint_action)
     app.router.add_static("/static/", path=str(静态目录), name="static")
     return app
 
@@ -320,18 +344,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-
-
-async def api_rejpaint_board(request):
-    from app.services import rejpaint as _m
-    _需登录(request)
-    return _json(_m.dashboard())
-
-
-async def api_rejpaint_action(request):
-    from app.services import rejpaint as _m
-    _需登录(request)
-    body = await _body(request)
-    return _json(_m.commit_action(body))
 

@@ -53,7 +53,20 @@ CREATE TABLE IF NOT EXISTS 锁定收据 (
   状态 TEXT NOT NULL,
   装载于 TEXT NOT NULL,
   备注 TEXT NOT NULL DEFAULT '',
+  终驳于 TEXT NOT NULL DEFAULT '',
+  终驳因 TEXT NOT NULL DEFAULT '',
+  可证 INTEGER NOT NULL DEFAULT 1,
   FOREIGN KEY (走廊编号) REFERENCES 走廊(编号)
+);
+
+CREATE TABLE IF NOT EXISTS 证明再证影 (
+  编号 TEXT PRIMARY KEY,
+  锁定编号 TEXT NOT NULL,
+  默克尔根 TEXT NOT NULL,
+  见证摘要 TEXT NOT NULL,
+  核验人 TEXT NOT NULL,
+  拦因 TEXT NOT NULL,
+  归档于 TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS 证明单 (
@@ -127,6 +140,20 @@ def 建表(conn: sqlite3.Connection | None = None) -> None:
         conn = 连接()
     assert conn is not None
     conn.executescript(SCHEMA)
+    # 旧库迁移：终驳联动列（CREATE TABLE IF NOT EXISTS 不会给旧表补列）
+    旧列 = {r["name"] for r in conn.execute("PRAGMA table_info(锁定收据)").fetchall()}
+    if "终驳于" not in 旧列:
+        conn.execute("ALTER TABLE 锁定收据 ADD COLUMN 终驳于 TEXT NOT NULL DEFAULT ''")
+    if "终驳因" not in 旧列:
+        conn.execute("ALTER TABLE 锁定收据 ADD COLUMN 终驳因 TEXT NOT NULL DEFAULT ''")
+    if "可证" not in 旧列:
+        conn.execute(
+            "ALTER TABLE 锁定收据 ADD COLUMN 可证 INTEGER NOT NULL DEFAULT 1"
+        )
+    conn.execute(
+        "UPDATE 锁定收据 SET 可证=0, 终驳于=COALESCE(终驳于,'') "
+        "WHERE 状态='驳回' AND 可证=1"
+    )
     conn.commit()
     if own:
         conn.close()

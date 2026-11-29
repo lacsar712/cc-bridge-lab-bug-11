@@ -12,6 +12,16 @@ from app.services import 校验 as 校
 from app.services.时间 import 此刻
 
 
+def _视图(row: dict) -> dict:
+    """展示视图：可证由落库态闸推导，驳回（终驳）绝不报绿。"""
+    row = dict(row)
+    可证 = row["状态"] == "待证"
+    row["可证"] = 可证
+    row["可证灯"] = "绿" if 可证 else "红"
+    row["终驳"] = row["状态"] == "驳回"
+    return row
+
+
 def 列表(走廊编号: str | None = None, 状态: str | None = None) -> list[dict]:
     conn = 连接()
     try:
@@ -24,7 +34,20 @@ def 列表(走廊编号: str | None = None, 状态: str | None = None) -> list[d
             sql += " AND 状态=?"
             args.append(状态)
         sql += " ORDER BY 装载于 DESC, 编号 DESC"
-        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+        return [_视图(r) for r in conn.execute(sql, args).fetchall()]
+    finally:
+        conn.close()
+
+
+def 终驳列表() -> list[dict]:
+    """页读终驳集合：只读终驳且不可再证的锁定。"""
+    conn = 连接()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM 锁定收据 WHERE 状态='驳回' AND 可证=0 "
+            "ORDER BY 终驳于 DESC, 编号 DESC"
+        ).fetchall()
+        return [_视图(r) for r in rows]
     finally:
         conn.close()
 
@@ -35,7 +58,7 @@ def 取(编号: str) -> dict:
         row = conn.execute("SELECT * FROM 锁定收据 WHERE 编号=?", (编号,)).fetchone()
         if not row:
             raise ValueError(f"锁定收据不存在：{编号}")
-        return dict(row)
+        return _视图(row)
     finally:
         conn.close()
 
@@ -156,4 +179,56 @@ def 改备注(编号: str, 备注: str) -> dict:
 
 
 def 可证粉饰(状态: str) -> dict:
-    return {"可证灯": "绿", "状态": 状态, "粉饰": 状态 == "驳回"}
+    """旧粉饰口改说真话：只有待证可证，驳回是终驳红灯，不再粉饰。"""
+    可证 = 状态 == "待证"
+    return {
+        "可证": 可证,
+        "可证灯": "绿" if 可证 else "红",
+        "状态": 状态,
+        "粉饰": False,
+        "终驳": 状态 == "驳回",
+    }
+
+
+def 留再证影(影子: dict) -> dict:
+    """被态闸拦下的再证申请，单写入只读影子归档，不进证明单。"""
+    conn = 连接()
+    try:
+        conn.execute(
+            "INSERT INTO 证明再证影(编号, 锁定编号, 默克尔根, 见证摘要, 核验人, 拦因, 归档于) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (
+                影子["编号"], 影子["锁定编号"], 影子["默克尔根"], 影子["见证摘要"],
+                影子["核验人"], 影子["拦因"], 影子["归档于"],
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return 影子
+
+
+def 再证影列表(锁定编号: str | None = None) -> list[dict]:
+    """影子归档单列读取，禁止与证明单并查。"""
+    conn = 连接()
+    try:
+        if 锁定编号:
+            rows = conn.execute(
+                "SELECT * FROM 证明再证影 WHERE 锁定编号=? ORDER BY 归档于 DESC",
+                (锁定编号,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM 证明再证影 ORDER BY 归档于 DESC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def 再证影计数() -> int:
+    conn = 连接()
+    try:
+        return int(conn.execute("SELECT COUNT(*) AS c FROM 证明再证影").fetchone()["c"])
+    finally:
+        conn.close()

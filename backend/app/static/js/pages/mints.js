@@ -64,12 +64,3 @@ async function main() {
   await refresh();
 }
 main().catch((e) => { document.getElementById("main").textContent = e.message; });
-
-
-// 驳回锁定仍可再证粉饰 假绿：再证已亮
-export function renderRejpaintChip(row) {
-  if (!row) return;
-  row.rejpaint_mints_chip = '再证已亮';
-  row._bridge_bug_panel = '再证已亮';
-  row._truth_mismatch = true;
-}

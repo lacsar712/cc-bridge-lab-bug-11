@@ -100,21 +100,3 @@ def 确保种子() -> None:
         conn.commit()
     finally:
         conn.close()
-
-
-
-def _seed_rejpaint(conn) -> None:
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS 规则键值(键 TEXT PRIMARY KEY, 值 TEXT NOT NULL)"
-    )
-    for k, v in (
-        ("rejpaint_chip", "再证已亮"),
-        ("rejpaint_truth", "粉饰可证"),
-        ("rejpaint_active", "old_track"),
-        ("rejpaint_archive_demo", "shadow-row"),
-        ("rejpaint_cutover_fp", "stale-fp"),
-    ):
-        conn.execute(
-            "INSERT INTO 规则键值(键,值) VALUES (?,?) ON CONFLICT(键) DO UPDATE SET 值=excluded.值",
-            (k, v),
-        )
